@@ -8,7 +8,13 @@ document.getElementById('search-btn').addEventListener('click', function() {
 
     setTimeout(() => {
         fetch(`/search?query=${encodeURIComponent(query)}`)
-            .then(response => response.json())
+            .then(async response => {
+                const data = await response.json();
+                if (!data.success) {
+                    throw new Error(data.error || 'There was an error processing your request.');
+                }
+                return data.data;
+            })
             .then(data => {
                 loadingDiv.classList.add('hidden');
                 if (data.length > 0) {
@@ -25,9 +31,9 @@ document.getElementById('search-btn').addEventListener('click', function() {
                 } else {
                     resultsDiv.innerHTML = '<div class="result-item"><p>No results found.</p></div>';
                 }
-            }).catch(() => {
+            }).catch(err => {
                 loadingDiv.classList.add('hidden');
-                resultsDiv.innerHTML = '<div class="result-item"><p style="color: #ff4444;">There was an error processing your request.</p></div>';
+                resultsDiv.innerHTML = `<div class="result-item"><p style="color: #ff4444;">${err.message}</p></div>`;
             });
     }, 2000);
 });

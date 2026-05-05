@@ -2,13 +2,13 @@ const express = require('express');
 const bodyParser = require('body-parser');
 const firebaseAdmin = require('firebase-admin');
 const axios = require('axios');
-const { googleApiKey, customSearchEngineId, firebaseConfig } = require('./config');
+const { googleApiKey, searchEngineId, firebaseConfigPath } = require('./config/env');
 
 const app = express();
 const port = process.env.PORT || 3000;
 
 firebaseAdmin.initializeApp({
-    credential: firebaseAdmin.credential.cert(require(firebaseConfig)),
+    credential: firebaseAdmin.credential.cert(require(firebaseConfigPath)),
     databaseURL: "https://osint-7bb43.firebaseio.com"
 });
 
@@ -22,54 +22,69 @@ app.get('/', (req, res) => {
 });
 
 app.get('/search', async (req, res) => {
-    const query = req.query.query;
     try {
+        console.log("🔍 Incoming query:", req.query.query);
+        const query = req.query.query;
+        
         const results = await googleSearch(query);
-        res.json(results);
+        console.log("✅ Results fetched:", results.length);
+        res.json({
+            success: true,
+            data: results
+        });
     
-        saveSearchToFirebase(req.query.chatId || 'web', query, results);
+        try {
+            await saveSearchToFirebase(req.query.chatId || 'web', query, results);
+        } catch(e) {
+            console.error("⚠️ Firebase error:", e.message);
+        }
     } catch (error) {
-        res.status(500).send('Error performing search');
-    }
-});
-
-app.get('/domino-search', async (req, res) => {
-    const query = req.query.query;
-    try {
-        const results = await fetchDominoData(query);
-        res.json(results);
-
-        saveSearchToFirebase(req.query.chatId || 'web', query, results);
-    } catch (error) {
-        res.status(500).send('Error performing Domino search');
+        console.error("❌ SEARCH ERROR:", error);
+        res.status(500).json({
+            success: false,
+            error: error.message
+        });
     }
 });
 
 async function googleSearch(query) {
-    console.log(`[MOCK] Google search for: ${query}`);
-    return [
-        {
-            title: `[MOCK] OSINT Trace: ${query}`,
-            link: `https://osint-database.example.com/trace?q=${encodeURIComponent(query)}`,
-            snippet: `Found multiple public records linking to ${query}. Proceed with caution.`
-        },
-        {
-            title: `[MOCK] Credentials Leak: ${query}`,
-            link: `https://darkweb-monitor.example.com/leak/${encodeURIComponent(query)}`,
-            snippet: `A potential credential leak was identified containing references to ${query}.`
+    try {
+        if (!process.env.GOOGLE_API_KEY) {
+            throw new Error("Missing Google API key");
         }
-    ];
-}
-
-async function fetchDominoData(query) {
-    console.log(`[MOCK] Domino search for: ${query}`);
-    return [
-        {
-            title: `[DOMINO MOCK] Intel Report: ${query}`,
-            link: `https://domino.example.com/intel/${encodeURIComponent(query)}`,
-            snippet: `Classified Domino tracking data suggests elevated risk for query: ${query}.`
+        
+        console.log("📡 Calling Google API...");
+        console.log("Query:", query);
+        
+        const response = await axios.get(
+            "https://www.googleapis.com/customsearch/v1",
+            {
+                params: {
+                    key: process.env.GOOGLE_API_KEY,
+                    cx: process.env.SEARCH_ENGINE_ID,
+                    q: query
+                }
+            }
+        );
+        
+        if (!response.data || !response.data.items) {
+            console.log("📊 Google returned: 0");
+            return [];
         }
-    ];
+        
+        console.log("📊 Google returned:", response.data.items.length);
+        return response.data.items.map(item => ({
+            title: item.title,
+            link: item.link,
+            snippet: item.snippet
+        }));
+    } catch (error) {
+        console.error(`[API] Google Search Error: ${error.message}`);
+        if (error.response && error.response.status === 429) {
+            throw new Error("API limit reached, try again later");
+        }
+        throw new Error(error.message || "Failed to perform search");
+    }
 }
 
 function saveSearchToFirebase(chatId, query, results) {
@@ -85,6 +100,14 @@ function saveSearchToFirebase(chatId, query, results) {
         console.error('Error saving to Firestore:', error);
     });
 }
+
+app.use((err, req, res, next) => {
+    console.error("🔥 GLOBAL ERROR:", err.stack);
+    res.status(500).json({ 
+        success: false,
+        error: err.message 
+    });
+});
 
 app.listen(port, () => {
     console.log(`Server running at http://localhost:${port}`);
