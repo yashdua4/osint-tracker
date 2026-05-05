@@ -40,6 +40,11 @@ bot.on('message', (msg) => {
 
 async function googleSearch(query) {
     try {
+        if (!process.env.GOOGLE_API_KEY) {
+            console.error("Missing Google API key");
+            return [];
+        }
+
         console.log(`[BOT API] Real Google search for: ${query}`);
         const response = await axios.get(
             "https://www.googleapis.com/customsearch/v1",
@@ -64,11 +69,8 @@ async function googleSearch(query) {
             return [];
         }
     } catch (error) {
-        console.error(`[BOT API] Google Search Error: ${error.message}`);
-        if (error.response && error.response.status === 429) {
-            throw new Error("API limit reached, try again later");
-        }
-        throw new Error("Failed to perform search");
+        console.error("❌ Google BOT API FULL ERROR:", error.response?.data || error.message);
+        return [];
     }
 }
 

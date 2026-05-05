@@ -50,11 +50,14 @@ app.get('/search', async (req, res) => {
 async function googleSearch(query) {
     try {
         if (!process.env.GOOGLE_API_KEY) {
-            throw new Error("Missing Google API key");
+            console.error("Missing Google API key");
+            return [];
         }
         
         console.log("📡 Calling Google API...");
         console.log("Query:", query);
+        // console.log("API KEY (first 5 chars):", process.env.GOOGLE_API_KEY.substring(0, 5));
+        // console.log("CX:", process.env.SEARCH_ENGINE_ID);
         
         const response = await axios.get(
             "https://www.googleapis.com/customsearch/v1",
@@ -79,11 +82,9 @@ async function googleSearch(query) {
             snippet: item.snippet
         }));
     } catch (error) {
-        console.error(`[API] Google Search Error: ${error.message}`);
-        if (error.response && error.response.status === 429) {
-            throw new Error("API limit reached, try again later");
-        }
-        throw new Error(error.message || "Failed to perform search");
+        console.error("❌ Google API FULL ERROR:", error.response?.data || error.message);
+        // Do not crash, just return empty array so frontend shows "No results found"
+        return [];
     }
 }
 
